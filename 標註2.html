@@ -1,0 +1,785 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>關鍵點標註工具 (v2.1)</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            user-select: none; /* 防止拖曳時選取文字 */
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: #f0f2f5;
+            padding: 20px;
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+        }
+
+        .container {
+            width: 100%;
+            height: 100%;
+            max-width: 1800px;
+            margin: 0 auto;
+            display: flex;
+            flex-direction: column;
+        }
+
+        header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 15px;
+        }
+
+        h1 {
+            color: #1f2937;
+            font-size: 24px;
+        }
+
+        .main-grid {
+            display: grid;
+            grid-template-columns: 320px 1fr;
+            gap: 20px;
+            flex: 1;
+            min-height: 0; /* 重要：防止 grid 溢出 */
+        }
+
+        .panel {
+            background: white;
+            border-radius: 12px;
+            padding: 20px;
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+
+        .control-panel {
+            overflow-y: auto;
+        }
+
+        h2 { font-size: 18px; margin-bottom: 15px; color: #374151; }
+        h3 { font-size: 14px; margin: 20px 0 10px 0; color: #6b7280; text-transform: uppercase; letter-spacing: 0.05em; }
+
+        /* 按鈕樣式優化 */
+        button {
+            width: 100%;
+            padding: 10px 16px;
+            margin-bottom: 8px;
+            border: none;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 14px;
+            font-weight: 500;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            transition: all 0.2s;
+        }
+
+        button:disabled { opacity: 0.5; cursor: not-allowed; }
+        
+        .btn-primary { background: #3b82f6; color: white; }
+        .btn-primary:hover:not(:disabled) { background: #2563eb; }
+        
+        .btn-success { background: #10b981; color: white; }
+        .btn-success:hover:not(:disabled) { background: #059669; }
+        
+        .btn-warning { background: #f59e0b; color: white; }
+        .btn-warning:hover:not(:disabled) { background: #d97706; }
+
+        .btn-danger { background: #ef4444; color: white; }
+        .btn-danger:hover:not(:disabled) { background: #dc2626; }
+
+        .nav-buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 10px; }
+        .zoom-controls { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 5px; margin-bottom: 10px; }
+
+        /* 進度條優化 */
+        .progress-card {
+            background: #f3f4f6;
+            padding: 15px;
+            border-radius: 8px;
+            margin-bottom: 15px;
+        }
+        .progress-bar-bg {
+            width: 100%;
+            height: 8px;
+            background: #e5e7eb;
+            border-radius: 4px;
+            margin: 10px 0;
+            overflow: hidden;
+        }
+        .progress-fill {
+            height: 100%;
+            background: #10b981;
+            transition: width 0.3s ease;
+        }
+        .status-text {
+            display: flex;
+            justify-content: space-between;
+            font-size: 13px;
+            color: #4b5563;
+        }
+
+        /* 畫布區域 */
+        .canvas-wrapper {
+            position: relative;
+            width: 100%;
+            height: 100%;
+            background: #e5e7eb;
+            border-radius: 8px;
+            overflow: hidden;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: crosshair;
+        }
+
+        canvas {
+            display: block;
+            box-shadow: 0 0 20px rgba(0,0,0,0.1);
+        }
+
+        .placeholder {
+            position: absolute;
+            color: #9ca3af;
+            font-size: 16px;
+            pointer-events: none;
+        }
+
+        /* 圖片列表優化 */
+        .image-list {
+            flex: 1;
+            overflow-y: auto;
+            border: 1px solid #e5e7eb;
+            border-radius: 6px;
+            margin-top: 10px;
+            min-height: 150px;
+        }
+        .image-item {
+            padding: 10px;
+            border-bottom: 1px solid #f3f4f6;
+            cursor: pointer;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            font-size: 13px;
+        }
+        .image-item:hover { background: #f9fafb; }
+        .image-item.active { background: #eff6ff; border-left: 3px solid #3b82f6; }
+        .image-item.complete { color: #059669; font-weight: 500; }
+        
+        /* 關鍵點列表 */
+        .keypoint-item {
+            padding: 8px 12px;
+            margin-bottom: 6px;
+            border-radius: 6px;
+            font-size: 13px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            background: #f9fafb;
+            border: 1px solid #e5e7eb;
+            cursor: pointer;
+        }
+        .keypoint-item.marked { background: #d1fae5; border-color: #a7f3d0; color: #065f46; }
+        .keypoint-item:hover { opacity: 0.9; }
+        .keypoint-coords { font-family: monospace; font-size: 11px; color: #666; }
+
+        /* 提示框 */
+        .shortcuts {
+            font-size: 12px;
+            color: #6b7280;
+            background: #fef3c7;
+            padding: 10px;
+            border-radius: 6px;
+            margin-bottom: 15px;
+            line-height: 1.6;
+        }
+
+        input[type="file"] { display: none; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <header>
+            <h1>關鍵點標註工具 <span style="font-size: 14px; color: #6b7280; font-weight: normal;">Pro</span></h1>
+            <div style="font-size: 13px; color: #666;">v2.1 (列表顯示修正 + 字體優化)</div>
+        </header>
+        
+        <div class="main-grid">
+            <div class="panel control-panel">
+                <h2>控制台</h2>
+                
+                <input type="file" id="folderInput" webkitdirectory directory multiple>
+                <button class="btn-primary" onclick="document.getElementById('folderInput').click()">
+                    📁 選擇圖片資料夾
+                </button>
+
+                <div class="shortcuts">
+                    <strong>操作說明：</strong><br>
+                    • <strong>左鍵</strong>：新增點 / 拖曳移動點<br>
+                    • <strong>右鍵</strong>：刪除該點<br>
+                    • <strong>滾輪</strong>：縮放圖片<br>
+                    • <strong>中鍵拖曳</strong>：移動畫布
+                </div>
+
+                <div class="progress-card">
+                    <div class="status-text">
+                        <span>當前進度</span>
+                        <span id="pointStatus" style="font-weight: bold;">0/4</span>
+                    </div>
+                    <div class="progress-bar-bg">
+                        <div class="progress-fill" id="progressFill" style="width: 0%"></div>
+                    </div>
+                    <div class="status-text" style="justify-content: center;">
+                        <span id="imageProgress">未選擇資料夾</span>
+                    </div>
+                </div>
+
+                <div class="nav-buttons">
+                    <button class="btn-primary" id="prevBtn" onclick="navigateImage(-1)" disabled>⬅️ 上一張</button>
+                    <button class="btn-primary" id="nextBtn" onclick="navigateImage(1)" disabled>下一張 ➡️</button>
+                </div>
+
+                <div class="zoom-controls">
+                    <button style="background:#e5e7eb; color:#333;" onclick="adjustZoom(0.2)">🔍+</button>
+                    <button style="background:#e5e7eb; color:#333;" onclick="fitToScreen()">適應</button>
+                    <button style="background:#e5e7eb; color:#333;" onclick="adjustZoom(-0.2)">🔍-</button>
+                </div>
+
+                <button class="btn-warning" id="undoBtn" onclick="undo()" disabled>↶ 返回上一步</button>
+                <button class="btn-success" id="exportBtn" onclick="exportAnnotations()" disabled>💾 匯出 JSON</button>
+
+                <h3>標註列表 (可點擊選擇)</h3>
+                <div id="keypointList"></div>
+
+                <h3>圖片列表</h3>
+                <div class="image-list" id="imageList"></div>
+            </div>
+
+            <div class="panel" style="padding: 0;">
+                <div class="canvas-wrapper" id="canvasContainer">
+                    <canvas id="canvas"></canvas>
+                    <div id="placeholder" class="placeholder">請載入圖片資料夾以開始</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // --- 變數定義 ---
+        let images = [];
+        let currentImageIndex = -1;
+        let currentImage = null;
+        let annotations = {}; // { filename: { keypoints: [{x, y, label}, ...] } }
+        let history = []; // 針對當前圖片的 undo history
+        
+        // 畫布狀態
+        let scale = 1;
+        let panX = 0;
+        let panY = 0;
+        let isDraggingPoint = false;
+        let isPanning = false;
+        let selectedPointIndex = -1;
+        let dragStartPos = { x: 0, y: 0 };
+        
+        // 設定
+        const keypointLabels = ['Ba', 'Ar', 'A_prime', 'PNS'];
+        const REQUIRED_POINTS = 4;
+        const POINT_RADIUS = 4; // 稍微調小圓點
+        const HIT_RADIUS = 15; // 點擊判定範圍
+
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+        const container = document.getElementById('canvasContainer');
+
+        // --- 初始化事件監聽 ---
+        
+        // 資料夾選擇
+        document.getElementById('folderInput').addEventListener('change', function(e) {
+            const files = Array.from(e.target.files).filter(file => file.type.startsWith('image/'));
+            if (files.length === 0) { alert('未找到圖片！'); return; }
+
+            // 初始化數據
+            images = files.sort((a, b) => a.name.localeCompare(b.name));
+            annotations = {};
+            images.forEach(f => annotations[f.name] = { filename: f.name, keypoints: [] });
+            
+            currentImageIndex = -1;
+            updateImageList();
+            loadImage(0);
+        });
+
+        // 視窗大小改變時重繪
+        window.addEventListener('resize', () => {
+            if (currentImage) drawCanvas();
+        });
+
+        // --- 核心邏輯: 載入圖片 ---
+        function loadImage(index) {
+            if (index < 0 || index >= images.length) return;
+            
+            currentImageIndex = index;
+            history = []; // 清空 Undo 堆疊
+            
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                const img = new Image();
+                img.onload = () => {
+                    currentImage = img;
+                    canvas.width = img.width;
+                    canvas.height = img.height;
+                    
+                    document.getElementById('placeholder').style.display = 'none';
+                    fitToScreen(); // 自動適應
+                    updateUI();
+                };
+                img.src = e.target.result;
+            };
+            reader.readAsDataURL(images[index]);
+        }
+
+        // --- 畫布操作邏輯 (縮放/平移/座標轉換) ---
+
+        // 座標轉換：螢幕(Canvas DOM) -> 圖片座標
+        function screenToImage(sx, sy) {
+            const rect = canvas.getBoundingClientRect();
+            const domX = sx - rect.left;
+            const domY = sy - rect.top;
+            const cssScaleX = canvas.width / rect.width;
+            const cssScaleY = canvas.height / rect.height;
+            const rawX = domX * cssScaleX;
+            const rawY = domY * cssScaleY;
+            return {
+                x: (rawX - panX) / scale,
+                y: (rawY - panY) / scale
+            };
+        }
+
+        function fitToScreen() {
+            if (!currentImage) return;
+            const wrapperW = container.clientWidth;
+            const wrapperH = container.clientHeight;
+            
+            const scaleX = (wrapperW - 40) / currentImage.width;
+            const scaleY = (wrapperH - 40) / currentImage.height;
+            scale = Math.min(scaleX, scaleY, 1);
+            
+            panX = (currentImage.width * (1 - scale)) / 2;
+            panY = (currentImage.height * (1 - scale)) / 2;
+
+            drawCanvas();
+        }
+
+        function adjustZoom(delta) {
+            const newScale = Math.max(0.1, Math.min(10, scale + delta));
+            const cx = currentImage.width / 2;
+            const cy = currentImage.height / 2;
+            
+            panX -= (cx * newScale - cx * scale);
+            panY -= (cy * newScale - cy * scale);
+            
+            scale = newScale;
+            drawCanvas();
+        }
+
+        // --- 滑鼠事件處理 ---
+        
+        canvas.addEventListener('mousedown', function(e) {
+            if (!currentImage) return;
+            e.preventDefault();
+            
+            if (e.button === 1 || e.code === 'Space') {
+                isPanning = true;
+                dragStartPos = { x: e.clientX, y: e.clientY };
+                container.style.cursor = 'grabbing';
+                return;
+            }
+
+            const pos = screenToImage(e.clientX, e.clientY);
+            const currentData = annotations[images[currentImageIndex].name];
+
+            let clickedIndex = -1;
+            for (let i = currentData.keypoints.length - 1; i >= 0; i--) {
+                const kp = currentData.keypoints[i];
+                const dist = Math.sqrt((pos.x - kp.x)**2 + (pos.y - kp.y)**2);
+                if (dist < HIT_RADIUS / scale) {
+                    clickedIndex = i;
+                    break;
+                }
+            }
+
+            if (clickedIndex !== -1) {
+                selectedPointIndex = clickedIndex;
+                isDraggingPoint = true;
+                saveStateToTemp(); 
+                updateUI();
+                drawCanvas();
+            } else if (e.button === 0 && currentData.keypoints.length < REQUIRED_POINTS) {
+                pushHistory();
+                currentData.keypoints.push({
+                    x: pos.x,
+                    y: pos.y,
+                    label: keypointLabels[currentData.keypoints.length]
+                });
+                selectedPointIndex = currentData.keypoints.length - 1;
+                updateUI();
+                drawCanvas();
+            }
+        });
+
+        canvas.addEventListener('mousemove', function(e) {
+            if (!currentImage) return;
+
+            if (isPanning) {
+                const dx = e.clientX - dragStartPos.x;
+                const dy = e.clientY - dragStartPos.y;
+                const rect = canvas.getBoundingClientRect();
+                const cssScale = canvas.width / rect.width;
+                
+                panX += dx * cssScale;
+                panY += dy * cssScale;
+                
+                dragStartPos = { x: e.clientX, y: e.clientY };
+                drawCanvas();
+                return;
+            }
+
+            if (isDraggingPoint && selectedPointIndex !== -1) {
+                const pos = screenToImage(e.clientX, e.clientY);
+                const kps = annotations[images[currentImageIndex].name].keypoints;
+                kps[selectedPointIndex].x = pos.x;
+                kps[selectedPointIndex].y = pos.y;
+                container.style.cursor = 'grabbing';
+                drawCanvas();
+                return;
+            }
+
+            const pos = screenToImage(e.clientX, e.clientY);
+            let hover = false;
+            const kps = annotations[images[currentImageIndex].name].keypoints;
+            for (let kp of kps) {
+                if (Math.sqrt((pos.x - kp.x)**2 + (pos.y - kp.y)**2) < HIT_RADIUS / scale) {
+                    hover = true;
+                    break;
+                }
+            }
+            container.style.cursor = hover ? 'grab' : 'crosshair';
+        });
+
+        canvas.addEventListener('mouseup', function(e) {
+            if (isPanning) {
+                isPanning = false;
+                container.style.cursor = 'crosshair';
+            }
+            if (isDraggingPoint) {
+                isDraggingPoint = false;
+                container.style.cursor = 'grab';
+                checkAndSaveDragHistory();
+                updateUI();
+            }
+        });
+
+        canvas.addEventListener('contextmenu', function(e) {
+            e.preventDefault();
+            if (!currentImage) return;
+            
+            const pos = screenToImage(e.clientX, e.clientY);
+            const currentData = annotations[images[currentImageIndex].name];
+            
+            for (let i = 0; i < currentData.keypoints.length; i++) {
+                const kp = currentData.keypoints[i];
+                if (Math.sqrt((pos.x - kp.x)**2 + (pos.y - kp.y)**2) < HIT_RADIUS / scale) {
+                    pushHistory();
+                    currentData.keypoints.splice(i, 1);
+                    currentData.keypoints.forEach((k, idx) => {
+                        k.label = keypointLabels[idx];
+                    });
+                    
+                    selectedPointIndex = -1;
+                    updateUI();
+                    drawCanvas();
+                    return;
+                }
+            }
+        });
+
+        canvas.addEventListener('wheel', function(e) {
+            if (!currentImage) return;
+            e.preventDefault();
+            
+            const zoomIntensity = 0.1;
+            const delta = e.deltaY < 0 ? 1 : -1;
+            const newScale = Math.max(0.1, Math.min(10, scale + delta * zoomIntensity * scale));
+            
+            const rect = canvas.getBoundingClientRect();
+            const mouseX = (e.clientX - rect.left) * (canvas.width / rect.width);
+            const mouseY = (e.clientY - rect.top) * (canvas.height / rect.height);
+            
+            const imgX = (mouseX - panX) / scale;
+            const imgY = (mouseY - panY) / scale;
+            
+            scale = newScale;
+            
+            panX = mouseX - imgX * scale;
+            panY = mouseY - imgY * scale;
+            
+            drawCanvas();
+        }, { passive: false });
+
+
+        // --- 繪圖核心 ---
+        function drawCanvas() {
+            if (!currentImage) return;
+
+            ctx.setTransform(1, 0, 0, 1, 0, 0);
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            ctx.translate(panX, panY);
+            ctx.scale(scale, scale);
+
+            // 1. 畫圖
+            ctx.drawImage(currentImage, 0, 0);
+
+            // 2. 畫點
+            const kps = annotations[images[currentImageIndex].name].keypoints;
+            
+            // **修改點1: 字體縮小優化**
+            // 讓線條和點的大小隨縮放適度調整，但字體保持一個較小的相對尺寸
+            const lineWidth = 1.5 / scale;
+            const radius = POINT_RADIUS / scale;
+            
+            // 這裡將字體基礎大小從 14 改為 11，並設有最小值限制
+            const fontSize = Math.max(10, 11 / scale); 
+
+            kps.forEach((kp, i) => {
+                const isSelected = (i === selectedPointIndex);
+                
+                // 十字線
+                ctx.strokeStyle = isSelected ? '#ef4444' : '#3b82f6';
+                ctx.lineWidth = lineWidth;
+                
+                ctx.beginPath();
+                ctx.moveTo(kp.x - radius * 2, kp.y);
+                ctx.lineTo(kp.x + radius * 2, kp.y);
+                ctx.stroke();
+
+                ctx.beginPath();
+                ctx.moveTo(kp.x, kp.y - radius * 2);
+                ctx.lineTo(kp.x, kp.y + radius * 2);
+                ctx.stroke();
+
+                // 圓點
+                ctx.beginPath();
+                ctx.arc(kp.x, kp.y, radius, 0, 2 * Math.PI);
+                ctx.fillStyle = isSelected ? 'rgba(239, 68, 68, 0.4)' : 'rgba(59, 130, 246, 0.4)';
+                ctx.fill();
+
+                // 文字標籤
+                const text = `${i+1}. ${kp.label}`;
+                ctx.font = `bold ${fontSize}px Arial`;
+                const textWidth = ctx.measureText(text).width;
+                
+                // 背景框也隨字體縮小
+                ctx.fillStyle = 'rgba(0,0,0,0.6)';
+                ctx.fillRect(kp.x + radius + 1, kp.y - fontSize, textWidth + 6, fontSize + 3);
+                
+                // 文字本體
+                ctx.fillStyle = '#fff';
+                ctx.fillText(text, kp.x + radius + 4, kp.y - 2);
+            });
+        }
+
+
+        // --- 歷史紀錄 (Undo) ---
+        let tempDragStartKeypoints = null; 
+
+        function pushHistory() {
+            const currentData = annotations[images[currentImageIndex].name];
+            history.push(JSON.stringify(currentData.keypoints));
+            updateUI(); 
+        }
+
+        function saveStateToTemp() {
+            const currentData = annotations[images[currentImageIndex].name];
+            tempDragStartKeypoints = JSON.stringify(currentData.keypoints);
+        }
+
+        function checkAndSaveDragHistory() {
+            if (!tempDragStartKeypoints) return;
+            const currentData = annotations[images[currentImageIndex].name];
+            const currentStr = JSON.stringify(currentData.keypoints);
+            
+            if (currentStr !== tempDragStartKeypoints) {
+                history.push(tempDragStartKeypoints);
+                updateUI();
+            }
+            tempDragStartKeypoints = null;
+        }
+
+        function undo() {
+            if (history.length === 0) return;
+            const currentData = annotations[images[currentImageIndex].name];
+            const prev = history.pop();
+            currentData.keypoints = JSON.parse(prev);
+            selectedPointIndex = -1;
+            updateUI();
+            drawCanvas();
+        }
+
+        // --- UI 更新與匯出 ---
+        
+        function updateUI() {
+            if (!currentImage) return;
+            
+            const currentData = annotations[images[currentImageIndex].name];
+            const count = currentData.keypoints.length;
+            
+            // 進度條
+            document.getElementById('pointStatus').textContent = `${count}/${REQUIRED_POINTS}`;
+            document.getElementById('progressFill').style.width = `${(count/REQUIRED_POINTS)*100}%`;
+            document.getElementById('progressFill').style.backgroundColor = count === REQUIRED_POINTS ? '#10b981' : '#f59e0b';
+
+            // 圖片導航
+            document.getElementById('prevBtn').disabled = currentImageIndex <= 0;
+            document.getElementById('nextBtn').disabled = currentImageIndex >= images.length - 1;
+            document.getElementById('imageProgress').textContent = `圖片 ${currentImageIndex + 1} / ${images.length}`;
+            document.getElementById('undoBtn').disabled = history.length === 0;
+            document.getElementById('exportBtn').disabled = false;
+
+            // 關鍵點列表
+            const list = document.getElementById('keypointList');
+            list.innerHTML = '';
+            for (let i = 0; i < REQUIRED_POINTS; i++) {
+                const kp = currentData.keypoints[i];
+                const div = document.createElement('div');
+                div.className = `keypoint-item ${kp ? 'marked' : ''}`;
+                if (i === selectedPointIndex) div.style.border = '2px solid #3b82f6';
+                
+                if (kp) {
+                    div.innerHTML = `
+                        <div>
+                            <strong>${i+1}. ${kp.label}</strong>
+                            <div class="keypoint-coords">(${kp.x.toFixed(3)}, ${kp.y.toFixed(3)})</div>
+                        </div>
+                        <span style="color:#059669">✓</span>
+                    `;
+                    div.onclick = () => {
+                        selectedPointIndex = i;
+                        updateUI();
+                        drawCanvas();
+                    };
+                } else {
+                    div.innerHTML = `
+                        <span style="color:#9ca3af">${i+1}. ${keypointLabels[i]}</span>
+                        <span>-</span>
+                    `;
+                }
+                list.appendChild(div);
+            }
+            
+            // 重要：每次 UI 更新都重新繪製圖片列表狀態
+            updateImageList();
+        }
+
+        function updateImageList() {
+            const list = document.getElementById('imageList');
+            // 如果列表很長，不要完全重建 DOM，只更新 class 可能更好。但為了簡單保持一致：
+            // 這裡做了優化：不重建整個列表，只更新狀態，避免滾動條跳動 (進階優化)，
+            // 但考量 code 簡潔度，這裡還是重建，若圖片很多可能會慢。
+            // 為了不影響 UX，我們只在切換圖片或 filter 時重建，狀態更新採用更輕量方式會更好。
+            // **修改點2: 顯示 1/4 格式**
+            
+            list.innerHTML = '';
+            images.forEach((file, idx) => {
+                const data = annotations[file.name];
+                const isComplete = data.keypoints.length === REQUIRED_POINTS;
+                
+                const div = document.createElement('div');
+                div.className = `image-item ${idx === currentImageIndex ? 'active' : ''} ${isComplete ? 'complete' : ''}`;
+                
+                // 這裡修改了顯示格式
+                div.innerHTML = `
+                    <span style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 200px;">${file.name}</span>
+                    <span style="font-family: monospace; font-size: 12px;">
+                        ${data.keypoints.length}/${REQUIRED_POINTS} ${isComplete ? '✅' : ''}
+                    </span>
+                `;
+                div.onclick = () => loadImage(idx);
+                list.appendChild(div);
+            });
+        }
+
+        function navigateImage(dir) {
+            loadImage(currentImageIndex + dir);
+        }
+
+        function exportAnnotations() {
+            const exportData = [];
+            let completeCount = 0;
+
+            Object.values(annotations).forEach(data => {
+                if (data.keypoints.length === REQUIRED_POINTS) {
+                    const landmarks = {};
+                    data.keypoints.forEach(kp => {
+                        landmarks[kp.label] = [kp.x, kp.y];
+                    });
+
+                    exportData.push({
+                        filename: data.filename,
+                        image_size: [canvas.width, canvas.height],
+                        landmarks: landmarks
+                    });
+                    completeCount++;
+                }
+            });
+
+            if (exportData.length === 0) {
+                alert('沒有任何已完成標註的圖片 (需標滿4點)');
+                return;
+            }
+
+            const jsonString = JSON.stringify(exportData, (key, value) => {
+                if (typeof value === 'number') {
+                    return Number(value.toFixed(3));
+                }
+                return value;
+            }, 2);
+
+            const blob = new Blob([jsonString], {type: 'application/json'});
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = 'annotations_pro.json';
+            a.click();
+            URL.revokeObjectURL(url);
+            
+            alert(`成功匯出 ${completeCount} 張圖片的標註資料！`);
+        }
+        
+        window.addEventListener('beforeunload', function (e) {
+            // 檢查是否有已標註但未匯出的資料
+            // 這裡簡單判定：只要有任何一張圖被標註過 (keypoints > 0)，就視為有進度
+            // 如果你想更嚴謹，可以設一個變數 isSaved，匯出後設為 true，修改後設為 false
+            
+            const hasProgress = Object.values(annotations).some(data => data.keypoints.length > 0);
+
+            if (hasProgress) {
+                // 現代瀏覽器為了防止濫用，通常不會顯示你自訂的文字，
+                // 而是顯示瀏覽器預設的「您確定要離開嗎？系統可能不會儲存您所做的變更。」
+                e.preventDefault(); 
+                e.returnValue = ''; 
+                return '';
+            }
+        });
+    </script>
+</body>
+</html>
