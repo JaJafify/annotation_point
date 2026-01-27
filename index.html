@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>關鍵點標註工具 (v2.1)</title>
+    <title>關鍵點標註工具 (v2.11)</title>
     <style>
         * {
             margin: 0;
@@ -154,6 +154,49 @@
             pointer-events: none;
         }
 
+        /* A/N 比率顯示區塊 */
+        .an-ratio-card {
+            background: #eff6ff;
+            border: 1px solid #bfdbfe;
+            border-radius: 8px;
+            padding: 15px;
+            margin-bottom: 15px;
+            min-height: 140px;
+        }
+        .an-title {
+            font-size: 14px;
+            font-weight: bold;
+            color: #1e40af;
+            margin-bottom: 10px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        .an-value-row {
+            display: flex;
+            justify-content: space-between;
+            margin-bottom: 5px;
+            font-size: 13px;
+            color: #4b5563;
+        }
+        .an-result {
+            margin-top: 8px;
+            padding-top: 8px;
+            border-top: 1px dashed #bfdbfe;
+            display: flex;
+            justify-content: space-between;
+            font-weight: bold;
+            color: #2563eb;
+            font-size: 15px;
+        }
+        .an-placeholder {
+            color: #9ca3af;
+            font-style: italic;
+            text-align: center;
+            font-size: 13px;
+            padding: 10px 0;
+        }
+
         /* 圖片列表優化 */
         .image-list {
             flex: 1;
@@ -211,7 +254,7 @@
     <div class="container">
         <header>
             <h1>關鍵點標註工具 <span style="font-size: 14px; color: #6b7280; font-weight: normal;">Pro</span></h1>
-            <div style="font-size: 13px; color: #666;">v2.1 (列表顯示修正 + 字體優化)</div>
+            <div style="font-size: 13px; color: #666;">v2.11 (列表顯示修正 + A/N比)</div>
         </header>
         
         <div class="main-grid">
@@ -248,7 +291,17 @@
                     <button class="btn-primary" id="prevBtn" onclick="navigateImage(-1)" disabled>⬅️ 上一張</button>
                     <button class="btn-primary" id="nextBtn" onclick="navigateImage(1)" disabled>下一張 ➡️</button>
                 </div>
-
+                
+                <h3>A/N 比率分析</h3>
+                <div class="an-ratio-card">
+                    <div class="an-title">
+                        <span>計算結果</span>
+                        <span style="font-size: 11px; font-weight: normal; color: #666;">(需標滿4點)</span>
+                    </div>
+                    <div id="anCalculationContent">
+                        <div class="an-placeholder">當前樣本尚未標註完成</div>
+                    </div>
+                </div>
                 <div class="zoom-controls">
                     <button style="background:#e5e7eb; color:#333;" onclick="adjustZoom(0.2)">🔍+</button>
                     <button style="background:#e5e7eb; color:#333;" onclick="fitToScreen()">適應</button>
@@ -345,6 +398,57 @@
                 img.src = e.target.result;
             };
             reader.readAsDataURL(images[index]);
+        }
+
+        // --- 請加入這個數學計算函數 ---
+        function calculateANRatio(keypoints) {
+            if (keypoints.length < 4) return null;
+
+            // 取得點位 (順序: 0:Ba, 1:Ar, 2:A_prime, 3:PNS)
+            const Ba = keypoints[0];
+            const Ar = keypoints[1];
+            const A_prime = keypoints[2];
+            const PNS = keypoints[3];
+
+            // 1. 計算 Ba-Ar 線段 (L) 的向量
+            const vecL = { x: Ar.x - Ba.x, y: Ar.y - Ba.y };
+            
+            // 2. 計算 A_prime 投影到 L 的點 (交點)
+            // 投影公式: P = A + dot(AP, AB) / dot(AB, AB) * AB
+            const vecBAp = { x: A_prime.x - Ba.x, y: A_prime.y - Ba.y };
+            const magL_sq = vecL.x * vecL.x + vecL.y * vecL.y; // 向量長度平方
+            
+            if (magL_sq === 0) return null; // 防止除以零
+
+            const dotProduct = vecBAp.x * vecL.x + vecBAp.y * vecL.y;
+            const t = dotProduct / magL_sq;
+
+            // 算出交點座標 (Intersection)
+            const intersection = {
+                x: Ba.x + t * vecL.x,
+                y: Ba.y + t * vecL.y
+            };
+
+            // 3. 計算 A (交點到 A_prime 的距離)
+            const distA = Math.sqrt(
+                Math.pow(A_prime.x - intersection.x, 2) + 
+                Math.pow(A_prime.y - intersection.y, 2)
+            );
+
+            // 4. 計算 N (交點到 PNS 的距離)
+            const distN = Math.sqrt(
+                Math.pow(PNS.x - intersection.x, 2) + 
+                Math.pow(PNS.y - intersection.y, 2)
+            );
+
+            // 5. 計算比率
+            const ratio = distN !== 0 ? (distA / distN) : 0;
+
+            return {
+                A: distA,
+                N: distN,
+                ratio: ratio
+            };
         }
 
         // --- 畫布操作邏輯 (縮放/平移/座標轉換) ---
@@ -654,6 +758,32 @@
             document.getElementById('imageProgress').textContent = `圖片 ${currentImageIndex + 1} / ${images.length}`;
             document.getElementById('undoBtn').disabled = history.length === 0;
             document.getElementById('exportBtn').disabled = false;
+
+            // --- 請插入這段代碼 (用於即時更新 A/N 數值) ---
+            const anContent = document.getElementById('anCalculationContent');
+            
+            // 檢查是否標滿 4 個點 (count 是該函數上方的變數)
+            if (count === REQUIRED_POINTS) {
+                const result = calculateANRatio(currentData.keypoints);
+                if (result) {
+                    anContent.innerHTML = `
+                        <div class="an-value-row">
+                            <span>A (腺樣體):</span>
+                            <strong>${result.A.toFixed(2)} px</strong>
+                        </div>
+                        <div class="an-value-row">
+                            <span>N (鼻咽腔):</span>
+                            <strong>${result.N.toFixed(2)} px</strong>
+                        </div>
+                        <div class="an-result">
+                            <span>A/N Ratio:</span>
+                            <span>${result.ratio.toFixed(3)}</span>
+                        </div>
+                    `;
+                }
+            } else {
+                anContent.innerHTML = `<div class="an-placeholder">當前樣本尚未標註完成</div>`;
+            }
 
             // 關鍵點列表
             const list = document.getElementById('keypointList');
